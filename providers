@@ -1,0 +1,110 @@
+"""API key storage + third-party LLM providers for CAD Pocket.
+
+Keys are stored locally on the device in JSON. Each user brings their own
+API key (BYOK), exactly like the Zoo / CADAM / modeling-app ecosystems.
+"""
+import json
+import os
+import ssl
+import urllib.request
+
+CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".cadpocket_keys.json")
+
+PROVIDERS = {
+    "zoo":        {"label": "Zoo (KittyCAD) ML Text-to-CAD", "hint": "Token from zoo.dev/account/api-tokens"},
+    "openai":     {"label": "OpenAI",                        "hint": "Generates OpenSCAD code"},
+    "anthropic":  {"label": "Anthropic Claude",              "hint": "Generates OpenSCAD code"},
+    "openrouter": {"label": "OpenRouter (any model)",        "hint": "Generates OpenSCAD code"},
+    "google":     {"label": "Google Gemini",                 "hint": "Generates OpenSCAD code"},
+}
+
+SYSTEM_PROMPT = (
+    "You are an expert OpenSCAD programmer. "
+    "Reply with ONLY one valid OpenSCAD (.scad) code block. "
+    "Use $fn = 64 for smooth curves, keep the model 3D-printable, and "
+    "expose key dimensions as top-level variables so the user can tweak them."
+)
+
+
+def load_keys():
+    try:
+        with open(CONFIG_PATH, "r") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def save_keys(keys):
+    with open(CONFIG_PATH, "w") as f:
+        json.dump(keys, f, indent=2)
+
+
+def _https_json(url, payload, headers, timeout=120):
+    ctx = ssl.create_default_context()
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+    with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def _extract_scad(text):
+    """Pull code out of a ```scad fenced block if the model added one."""
+    if "```" in text:
+        parts = text.split("```")
+        for i, part in enumerate(parts):
+            if i % 2 == 1:
+                code = part
+                low = code.lstrip().lower()
+                if low.startswith(("scad", "openscad")):
+                    nl = code.find("\n")
+                    code = code[nl + 1:] if nl >= 0 else ""
+                return code.strip()
+    return text.strip()
+
+
+def generate_scad(provider, api_key, prompt, model=None):
+    """Call a third-party LLM and return OpenSCAD source code."""
+    if provider == "openai":
+        data = _https_json(
+            "https://api.openai.com/v1/chat/completions",
+            {"model": model or "gpt-4o-mini",
+             "messages": [{"role": "system", "content": SYSTEM_PROMPT},
+                          {"role": "user", "content": prompt}]},
+            {"Authorization": "Bearer " + api_key,
+             "Content-Type": "application/json"})
+        return _extract_scad(data["choices"][0]["message"]["content"])
+
+    if provider == "anthropic":
+        data = _https_json(
+            "https://api.anthropic.com/v1/messages",
+            {"model": model or "claude-sonnet-4-5",
+             "max_tokens": 4096,
+             "system": SYSTEM_PROMPT,
+             "messages": [{"role": "user", "content": prompt}]},
+            {"x-api-key": api_key,
+             "anthropic-version": "2023-06-01",
+             "Content-Type": "application/json"})
+        return _extract_scad(data["content"][0]["text"])
+
+    if provider == "openrouter":
+        data = _https_json(
+            "https://openrouter.ai/api/v1/chat/completions",
+            {"model": model or "openai/gpt-4o-mini",
+             "messages": [{"role": "system", "content": SYSTEM_PROMPT},
+                          {"role": "user", "content": prompt}]},
+            {"Authorization": "Bearer " + api_key,
+             "Content-Type": "application/json"})
+        return _extract_scad(data["choices"][0]["message"]["content"])
+
+    if provider == "google":
+        mdl = model or "gemini-2.0-flash"
+        url = ("https://generativelanguage.googleapis.com/v1beta/models/"
+               + mdl + ":generateContent?key=" + api_key)
+        data = _https_json(
+            url,
+            {"system_instruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+             "contents": [{"parts": [{"text": prompt}]}]},
+            {"Content-Type": "application/json"})
+        return _extract_scad(data["candidates"][0]["content"]["parts"][0]["text"])
+
+    raise ValueError("Unknown provider: " + provider)
