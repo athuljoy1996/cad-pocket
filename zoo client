@@ -1,0 +1,75 @@
+"""Zoo (KittyCAD) Design API client -- raw REST via urllib (no heavy deps).
+
+Implements the parts of kittycad.py an Android app needs:
+  * ML text-to-CAD  (POST /ml/text-to-cad/{fmt} + polling)
+  * file conversion (POST /file/conversions/{src}/{dst})
+Auth is a bearer API token, like the official SDKs' ZOO_API_TOKEN.
+"""
+import json
+import ssl
+import time
+import urllib.request
+
+API = "https://api.zoo.dev"
+
+
+def _req(token, method, path, body=None, timeout=60, raw=False):
+    ctx = ssl.create_default_context()
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(
+        API + path, data=data, method=method,
+        headers={"Authorization": "Bearer " + token,
+                 "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
+        payload = r.read()
+    return payload if raw else json.loads(payload.decode("utf-8"))
+
+
+def check_token(token):
+    """Raises on invalid token; returns True otherwise."""
+    _req(token, "GET", "/user")
+    return True
+
+
+def text_to_cad(token, prompt, output_format="stl", poll_interval=2.0,
+                max_wait=180):
+    """Submit a text-to-CAD job, poll until complete.
+
+    Returns (format, download_url). Download with download() because
+    output URLs are authenticated.
+    """
+    out = _req(token, "POST", "/ml/text-to-cad/" + output_format,
+               {"prompt": prompt}, timeout=120)
+    job_id = out["id"]
+    waited = 0.0
+    while True:
+        st = _req(token, "GET", "/ml/text-to-cad/" + job_id)
+        if st.get("status") == "completed" and st.get("outputs"):
+            fmt, url = next(iter(st["outputs"].items()))
+            return fmt, url
+        if st.get("status") == "failed":
+            raise RuntimeError("Zoo text-to-CAD job failed")
+        if waited >= max_wait:
+            raise TimeoutError("Timed out waiting for Zoo job " + job_id)
+        time.sleep(poll_interval)
+        waited += poll_interval
+
+
+def download(token, url):
+    """Download an authenticated output URL."""
+    ctx = ssl.create_default_context()
+    req = urllib.request.Request(
+        url, headers={"Authorization": "Bearer " + token})
+    with urllib.request.urlopen(req, timeout=120, context=ctx) as r:
+        return r.read()
+
+
+def convert_file(token, src_bytes, src_format, output_format):
+    """Convert between CAD formats via Zoo, e.g. step -> stl."""
+    ctx = ssl.create_default_context()
+    url = API + "/file/conversions/" + src_format + "/" + output_format
+    req = urllib.request.Request(url, data=src_bytes, method="POST", headers={
+        "Authorization": "Bearer " + token,
+        "Content-Type": "application/octet-stream"})
+    with urllib.request.urlopen(req, timeout=300, context=ctx) as r:
+        return r.read()
