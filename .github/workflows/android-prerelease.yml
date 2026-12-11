@@ -35,11 +35,16 @@ jobs:
       - name: Compile source
         working-directory: app
         run: python -m compileall -q .
-      - name: Import app entry point
+      - name: Install headless GUI dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libmtdev1
+      - name: Import app entry point with virtual display
         working-directory: app
         env:
           KIVY_NO_ARGS: "1"
-        run: python -c "import main; print('CAD Pocket', main.__version__)"
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: xvfb-run -a python -c "import main; print('CAD Pocket import succeeded')"
       - name: Run unit tests
         working-directory: app
         run: python -m unittest discover -s tests -v
