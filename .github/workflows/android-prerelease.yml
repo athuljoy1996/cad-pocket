@@ -1,0 +1,121 @@
+name: CAD Pocket Android prerelease
+
+on:
+  push:
+    branches: [android-app]
+  pull_request:
+    branches: [android-app]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cad-pocket-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Import, compile and unit tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Restore and validate application source
+        run: |
+          cat .github/source-bundle/part-*.b64 | base64 --decode > cad-pocket-source.tar.xz
+          tar -tJf cad-pocket-source.tar.xz >/dev/null
+          mkdir app
+          tar -xJf cad-pocket-source.tar.xz -C app
+      - name: Install app and test dependencies
+        working-directory: app
+        run: python -m pip install -r requirements.txt -r requirements-dev.txt
+      - name: Compile source
+        working-directory: app
+        run: python -m compileall -q .
+      - name: Import app entry point
+        working-directory: app
+        env:
+          KIVY_NO_ARGS: "1"
+        run: python -c "import main; print('CAD Pocket', main.__version__)"
+      - name: Run unit tests
+        working-directory: app
+        run: python -m unittest discover -s tests -v
+
+  android:
+    name: Build Android ARM64 debug APK
+    runs-on: ubuntu-24.04
+    needs: tests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Install Android build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git zip unzip xz-utils curl openjdk-17-jdk \
+            autoconf libtool pkg-config zlib1g-dev libncurses5-dev \
+            libncursesw5-dev libtinfo6 cmake libffi-dev libssl-dev \
+            automake autopoint gettext
+      - name: Install Rust
+        run: |
+          curl https://sh.rustup.rs -sSf | sh -s -- -y
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Restore and validate application source
+        run: |
+          cat .github/source-bundle/part-*.b64 | base64 --decode > cad-pocket-source.tar.xz
+          tar -tJf cad-pocket-source.tar.xz >/dev/null
+          mkdir app
+          tar -xJf cad-pocket-source.tar.xz -C app
+      - name: Cache Buildozer downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.buildozer
+            app/.buildozer
+          key: ${{ runner.os }}-cadpocket-${{ hashFiles('.github/source-bundle/part-*.b64') }}
+          restore-keys: |
+            ${{ runner.os }}-cadpocket-
+      - name: Install Buildozer
+        run: |
+          python -m venv .venv-build
+          . .venv-build/bin/activate
+          python -m pip install --upgrade pip wheel setuptools
+          python -m pip install "git+https://github.com/kivy/buildozer@master"
+          python -m pip install legacy-cgi setuptools cython==0.29.34
+      - name: Build debug APK
+        run: |
+          . .venv-build/bin/activate
+          cd app
+          buildozer -v android debug
+      - name: Collect APK
+        run: |
+          mkdir -p dist
+          apk="$(find app/bin -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          test -n "$apk"
+          cp "$apk" dist/CAD-Pocket-0.2.0-rc.1-arm64-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cad-pocket-0.2.0-rc.1-arm64-debug-apk
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish GitHub prerelease after successful Android build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/android-app'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.2.0-rc.1
+          name: CAD Pocket 0.2.0 RC.1
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          draft: false
+          body_path: PRERELEASE_NOTES.md
+          files: |
+            dist/*.apk
+            cad-pocket-source.tar.xz
+          overwrite_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

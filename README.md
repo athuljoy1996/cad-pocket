@@ -1,76 +1,48 @@
-CAD Pocket
+# CAD Pocket — Android prerelease candidate
 
-A mobile text-to-CAD Android app in the spirit of
-[Zoo Modeling App](https://github.com/KittyCAD/modeling-app),
-[kittycad.py](https://github.com/KittyCAD/kittycad.py) and
-[CADAM](https://github.com/Adam-CAD/CADAM) — BYOK (bring your own API key):
-every user pastes their own third-party API keys, nothing is hard-coded.
+**Version:** 0.2.0 RC.1 (`v0.2.0-rc.1`)  
+**Target:** Android 10+ / ARM64 (`arm64-v8a`)  
+**Status:** Prerelease candidate — GitHub Actions must pass before the APK is considered build-verified.
 
-Features
+CAD Pocket is a mobile engineering intake and AI-assisted CAD workspace. It provides an AutoCAD-inspired mobile layout with model space, ribbon-style tools, touch navigation, sketch primitives, and two paper-space drawing-sheet previews.
 
-Provider	What it does	Key you need	
-`local`	Offline parametric engine: box / cylinder / gear from numbers in your prompt	none	
-`zoo`	AI text-to-CAD, downloads a real STL via Zoo's ML API	`ZOO_API_TOKEN` from zoo.dev/account/api-tokens	
-`openai`	Generates OpenSCAD code	OpenAI API key	
-`anthropic`	Generates OpenSCAD code	Anthropic API key	
-`openrouter`	Generates OpenSCAD code with any model	OpenRouter key	
-`google`	Generates OpenSCAD code (Gemini)	Google AI Studio key	
+## Candidate features
 
-Plus:
-- On-device 3D STL viewer with touch orbit / pinch zoom
-- Export STL / SCAD to the Download folder
-- All keys stored locally in `~/.cadpocket_keys.json`
+- Project-intake questionnaire covering industry, engineering discipline, deliverables, materials, standards, operating conditions and analysis scope.
+- CAD-style workspace with HOME, DRAW, VIEW, LAYOUT and ANALYZE tool groups.
+- Model-space viewport with touch orbit, pinch zoom, two-finger pan, zoom controls and view presets.
+- Basic line, rectangle and circle sketch tools; sketches can be saved as project JSON.
+- Layout 1 and Layout 2 with zoomable/pannable A3 landscape sheet templates.
+- Local and third-party AI provider integrations, encrypted Android credential storage, STL preview and Android Downloads export.
+- Standards/knowledge registry, LoRA dataset metadata and engineering-analysis input checks.
 
-Project layout
+## Build and release
 
-```
-main.py              Kivy app: home / settings / 3D viewer / code viewer
-providers.py         Key storage + OpenAI/Anthropic/OpenRouter/Gemini clients
-zoo_client.py        Zoo (KittyCAD) Design API: ML text-to-CAD + file conversion
-stl.py               ASCII/binary STL read/write + offline primitives
-viewer.py            Kivy RenderContext mesh viewer
-buildozer.spec       Android packaging config
-.github/workflows/build-apk.yml   One-click cloud APK build
-```
+The `android-app` branch contains the prerelease pipeline. A push runs:
 
-Build the APK
+1. Python 3.14 dependency installation, import check and unit tests.
+2. Buildozer Android debug build using python-for-android `develop`, Android API 36 and NDK 29.
+3. APK artifact upload.
+4. Creation or update of the GitHub prerelease `v0.2.0-rc.1`, attaching the APK and source archive, but only after the build succeeds.
 
-Option A — GitHub Actions (free, no local setup)
+The source archive is published as `cad-pocket-source.tar.xz`. Extract it and follow its `docs/ANDROID_BUILD.md` for local build instructions.
 
-1. Push this folder to a GitHub repo.
-2. Go to Actions → Build APK → Run workflow.
-3. Download the `cadpocket-apk` artifact (debug APK), install on your phone.
+## Important limitations
 
-Option B — Local Buildozer
+This release is a mobile CAD workspace prototype, not an AutoCAD, SolidWorks, Fusion or FreeCAD replacement. The layout sheets are templates; they do not yet produce associative orthographic drawing views from the model. Sketch entities are currently saved in viewport coordinates, not a fully constrained model-coordinate document. DXF/DWG editing, parametric feature history, assemblies, dimensioning, constraints, automatic drawing projection, solver-backed structural/thermal/CFD analysis, and actual LoRA inference are not included as complete capabilities.
 
-```bash
-sudo apt install python3-pip openjdk-17-jdk unzip zip
-pip install --user buildozer cython
-sudo apt install libncurses5  # NDK dependency on Ubuntu 22.04+
+No structural, deformation, pressure-vessel, piping-code or fabrication-compliance result should be treated as certified. Validate geometry, material data, loads, boundary conditions, solver convergence and applicable standard editions independently before engineering use.
 
-buildozer android debug          # first run downloads SDK/NDK (~30 min)
-buildozer android deploy run   # install on a connected device
-```
+## Prerelease testing
 
-The APK lands in `bin/cadpocket-0.1-arm64-v8a_armeabi-v7a-debug.apk`.
+- Local automated suite: 30 unit tests passing.
+- Python compile check: passed.
+- Buildozer INI / JSON / JSONL checks: passed.
+- Android APK: awaiting the GitHub Actions result.
+- Physical Android device verification: pending.
 
-Using the app
+Install only on a test device. This candidate is a debug APK, not a production-signed release.
 
-1. Open API key settings, paste the keys you have, tap Save keys.
-2. Type a description, e.g. `A 12-tooth gear, 8 mm thick with a 6 mm bore`.
-3. Pick a provider and tap Generate:
-   - `zoo` → polls the ML job and opens the STL in the 3D viewer
-   - LLM providers → shows editable OpenSCAD code you can export
-   - `local` → works fully offline
-4. Export saves the file to `Download/` on your phone.
+## Licensing
 
-Notes
-
-- Zoo's API uses bearer-token auth exactly like the official `kittycad.py`
-  SDK (`ZOO_API_TOKEN`); `zoo_client.py` calls the same REST endpoints with
-  `urllib` so the APK stays light (no heavy SDK dependencies on Android).
-- For production, switch the debug build to a signed release build and
-  consider proxying LLM calls through your own backend instead of shipping
-  user keys to providers directly from the device.
-- This project is clean-room code inspired by the repos above; it does not
-  copy GPL code from CADAM.
+The repository does not currently declare a source-code license. The project owner must choose and add a license before public source redistribution. Check all third-party dependency, standards-document, training-data and model-weight rights before distributing the package.
