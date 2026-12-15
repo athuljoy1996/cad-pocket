@@ -1,0 +1,28 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main, "codex/advanced-cad-features"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential ccache git libffi-dev libssl-dev             libsqlite3-dev zlib1g-dev openjdk-17-jdk unzip zip
+          python -m pip install --upgrade pip
+          python -m pip install buildozer cython
+      - name: Build debug APK
+        run: buildozer android debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cadpocket-debug-apk
+          path: bin/*.apk
+          if-no-files-found: error
